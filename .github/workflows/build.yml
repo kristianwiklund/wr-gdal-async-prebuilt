@@ -46,10 +46,14 @@ jobs:
           npx @mapbox/node-pre-gyp configure
           npx @mapbox/node-pre-gyp build -j "$(nproc)"
 
-      - name: Package binary
+      - name: Package binary with license
         run: |
-          cd node_modules/gdal-async/lib
-          tar czf "$GITHUB_WORKSPACE/gdal-binary-${{ matrix.arch }}-node${{ matrix.node-version }}.tar.gz" binding/
+          STAGING="$RUNNER_TEMP/staging"
+          mkdir -p "$STAGING"
+          cp -r node_modules/gdal-async/lib/binding "$STAGING/"
+          cp -r LICENSES "$STAGING/"
+          tar czf "$GITHUB_WORKSPACE/gdal-binary-${{ matrix.arch }}-node${{ matrix.node-version }}.tar.gz" \
+            -C "$STAGING" binding/ LICENSES/
 
       - uses: actions/upload-artifact@v4
         with:
