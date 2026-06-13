@@ -1,0 +1,77 @@
+name: Build gdal-async binaries
+on:
+  workflow_dispatch:
+    inputs:
+      gdal_async_version:
+        description: 'gdal-async npm version to build (e.g. 3.12.3)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: gdal-async (${{ matrix.arch }}, Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+            node-version: '22'
+          - arch: x64
+            runner: ubuntu-latest
+            node-version: '24'
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            node-version: '22'
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            node-version: '24'
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install gdal-async ${{ inputs.gdal_async_version }}
+        run: npm install --ignore-scripts gdal-async@${{ inputs.gdal_async_version }}
+
+      - name: Build gdal-async native binary from source
+        run: |
+          cd node_modules/gdal-async
+          npx @mapbox/node-pre-gyp configure
+          npx @mapbox/node-pre-gyp build -j "$(nproc)"
+
+      - name: Package binary
+        run: |
+          cd node_modules/gdal-async/lib
+          tar czf "$GITHUB_WORKSPACE/gdal-binary-${{ matrix.arch }}-node${{ matrix.node-version }}.tar.gz" binding/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gdal-binary-${{ matrix.arch }}-node${{ matrix.node-version }}
+          path: gdal-binary-${{ matrix.arch }}-node${{ matrix.node-version }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        run: |
+          gh release create "gdal-async-${{ inputs.gdal_async_version }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "gdal-async ${{ inputs.gdal_async_version }} binaries" \
+            --notes "Prebuilt gdal-async ${{ inputs.gdal_async_version }} native binaries for linux/x64 and linux/arm64, Node 22 (ABI v127) and Node 24 (ABI v137)." \
+            artifacts/*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
